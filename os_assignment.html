@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>SRTF Scheduler — Advanced Split UI</title>
+<style>
+  :root{--bg:#0b1220;--panel:#0f1724;--muted:#1f2937;--accent:#06b6d4;--accent2:#10b981}
+  body{margin:0;background:linear-gradient(180deg,#071127 0%, #07172a 100%);color:#e6eef8;font-family:Inter,Segoe UI,Helvetica,Arial}
+  .container{max-width:1200px;margin:26px auto;padding:18px}
+  .header{display:flex;align-items:center;justify-content:space-between}
+  h1{margin:0;font-size:22px}
+  .split{display:grid;grid-template-columns:420px 1fr;gap:18px;margin-top:18px}
+  .card{background:var(--panel);border-radius:12px;padding:14px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+  .controls input{width:100%;padding:10px;border-radius:8px;border:none;background:#0a1624;color:#dfe9f5;margin-bottom:8px}
+  .row{display:flex;gap:8px}
+  button{padding:10px 12px;border-radius:8px;border:none;background:var(--accent);color:#021124;cursor:pointer}
+  .btn-green{background:var(--accent2);color:white}
+  .btn-red{background:#ef4444}
+  table{width:100%;border-collapse:collapse;margin-top:10px}
+  th,td{padding:8px;border-bottom:1px solid rgba(255,255,255,0.03);text-align:left}
+  th{background:rgba(255,255,255,0.03)}
+  .gantt-wrap{display:flex;flex-direction:column}
+  .gantt{display:flex;align-items:flex-end;gap:4px;padding:12px;overflow:auto}
+  .unit{min-width:36px;height:56px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-weight:700;color:#06202a}
+  .unit.idle{background:#22303b;color:#9fb1c6}
+  .unit.playing{transform:scale(1.08);box-shadow:0 10px 30px rgba(2,6,23,0.6)}
+  .time-row{display:flex;gap:4px;margin-top:8px}
+  .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+  .swatch{width:14px;height:14px;border-radius:4px}
+  .controls-bottom{display:flex;align-items:center;gap:8px;margin-top:10px}
+  .log{height:260px;overflow:auto;background:linear-gradient(0deg, rgba(255,255,255,0.02), transparent);padding:8px;border-radius:8px;margin-top:10px}
+  .log-entry{padding:8px;border-radius:6px;margin-bottom:6px;background:#071826;font-size:13px}
+  .small{font-size:13px;color:#a8c0d8}
+  .metrics{margin-top:10px;font-weight:700}
+  .top-actions{display:flex;gap:8px}
+  .split-right{display:grid;grid-template-rows:auto 1fr;gap:12px}
+</style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Preemptive SJF (SRTF) — Advanced Split UI</h1>
+      <div class="small">Animated Gantt • Step-by-step execution • Split-screen</div>
+    </div>
+
+    <div class="split">
+      <!-- LEFT PANEL: Controls, Process List, Results -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <div style="font-weight:800">Add Process</div>
+            <div class="small">PID, arrival, and burst time</div>
+          </div>
+          <div class="top-actions">
+            <button onclick="resetAll()" class="btn-red">Reset</button>
+          </div>
+        </div>
+
+        <div class="controls" style="margin-top:12px">
+          <input id="pid" placeholder="PID (e.g., P1)" />
+          <div class="row">
+            <input id="arrival" type="number" placeholder="Arrival" />
+            <input id="burst" type="number" placeholder="Burst" />
+          </div>
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <button onclick="addProcess()">Add</button>
+            <button onclick="prepareRun()" class="btn-green">Prepare & Compute</button>
+            <button onclick="autoFillSample()" style="background:#64748b;color:white">Sample</button>
+          </div>
+        </div>
+
+        <h3 style="margin-top:12px">Process List</h3>
+        <table>
+          <thead><tr><th>PID</th><th>Arrival</th><th>Burst</th></tr></thead>
+          <tbody id="processTable"></tbody>
+        </table>
+
+        <h3 style="margin-top:10px">Results</h3>
+        <table>
+          <thead><tr><th>PID</th><th>Completion</th><th>Turnaround</th><th>Waiting</th></tr></thead>
+          <tbody id="resultsTable"></tbody>
+        </table>
+
+        <div class="metrics" id="averages">Averages: -</div>
+
+      </div>
+
+      <!-- RIGHT PANEL: Gantt, Playback, Step Log -->
+      <div class="split-right">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div><strong>Gantt Timeline</strong><div class="small">Color-coded, horizontal, animated</div></div>
+            <div style="display:flex;align-items:center;gap:8px">
+              <button onclick="stepBack()">⟨ Step</button>
+              <button id="playBtn" onclick="togglePlay()">Play ▶</button>
+              <button onclick="stepForward()">Step ⟩</button>
+              <label class="small" style="margin-left:8px">Speed</label>
+              <input id="speed" type="range" min="80" max="1200" value="400" />
+            </div>
+          </div>
+
+          <div class="gantt-wrap" style="margin-top:10px">
+            <div id="gantt" class="gantt"></div>
+            <div id="timeRow" class="time-row"></div>
+            <div id="legend" class="legend"></div>
+          </div>
+
+          <div id="currentInfo" style="margin-top:10px" class="small">Current Time: -</div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div><strong>Step-by-step Execution</strong><div class="small">See exactly which process ran and the snapshot of remaining times</div></div>
+            <div><button onclick="exportLog()" style="background:#94a3b8;color:#021124;padding:8px 10px;border-radius:8px">Export Log</button></div>
+          </div>
+
+          <div id="stepLog" class="log"></div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+<script>
+// Data and state
+let processList = [];
+let computed = null; // {proc,gantt,steps}
+let colors = {};
+const palette = ['#ff7675','#74b9ff','#55efc4','#ffeaa7','#a29bfe','#fab1a0','#ffd166','#6a8cff'];
+let playInterval = null;
+let currentIndex = 0;
+
+function addProcess(){
+  const pid = document.getElementById('pid').value.trim();
+  const arrival = parseInt(document.getElementById('arrival').value);
+  const burst = parseInt(document.getElementById('burst').value);
+  if(!pid || isNaN(arrival) || isNaN(burst)) return alert('Enter valid PID, arrival and burst');
+  processList.push({pid, arrival, burst});
+  document.getElementById('pid').value=''; document.getElementById('arrival').value=''; document.getElementById('burst').value='';
+  renderProcessTable();
+}
+
+function renderProcessTable(){
+  const tbody = document.getElementById('processTable'); tbody.innerHTML='';
+  processList.forEach(p=>{
+    const tr = document.createElement('tr'); tr.innerHTML = `<td>${p.pid}</td><td>${p.arrival}</td><td>${p.burst}</td>`; tbody.appendChild(tr);
+  });
+}
+
+// SRTF compute with detailed steps (snapshots)
+function computeSRTFWithSteps(){
+  // copy and sort by arrival for deterministic behavior
+  const proc = JSON.parse(JSON.stringify(processList)).sort((a,b)=>a.arrival - b.arrival);
+  proc.forEach(p=> p.remaining = p.burst);
+
+  let gantt = [];
+  let steps = []; // each step: {time, selectedPid, remainingSnapshot}
+  let time=0, completed=0, n=proc.length;
+
+  while(completed < n){
+    // pick shortest remaining among arrived
+    let cur = null;
+    proc.forEach(p=>{
+      if(p.arrival <= time && p.remaining > 0){
+        if(!cur || p.remaining < cur.remaining) cur = p;
+      }
+    });
+
+    if(cur){
+      // run one unit
+      cur.remaining--;
+      gantt.push(cur.pid);
+
+      // snapshot of remaining times after running this unit
+      const snap = proc.map(x=>({pid:x.pid, remaining:x.remaining}));
+      steps.push({time:time, pid:cur.pid, snapshot: snap.map(s=>({pid:s.pid, remaining:s.remaining}))});
+
+      time++;
+      if(cur.remaining === 0){
+        cur.completion = time;
+        cur.turnaround = cur.completion - cur.arrival;
+        cur.waiting = cur.turnaround - cur.burst;
+        completed++;
+      }
+    } else {
+      gantt.push('idle');
+      steps.push({time:time, pid:'idle', snapshot: proc.map(x=>({pid:x.pid, remaining:x.remaining}))});
+      time++;
+    }
+  }
+
+  return {proc, gantt, steps};
+}
+
+function prepareRun(){
+  if(processList.length === 0) return alert('Add at least one process');
+  computed = computeSRTFWithSteps();
+  assignColors(computed.proc, computed.gantt);
+  renderResults(computed.proc);
+  renderLegend();
+  buildGanttDom(computed.gantt);
+  buildStepLog(computed.steps);
+  showAverages(computed.proc);
+  currentIndex = 0; updatePlaybackUI();
+}
+
+function assignColors(proc, gantt){ colors = {}; let idx=0; proc.forEach(p=> colors[p.pid] = palette[idx++%palette.length]); colors['idle']='#2b3944'; }
+
+function renderResults(proc){ const tbody = document.getElementById('resultsTable'); tbody.innerHTML=''; proc.forEach(p=>{ const tr=document.createElement('tr'); tr.innerHTML = `<td>${p.pid}</td><td>${p.completion}</td><td>${p.turnaround}</td><td>${p.waiting}</td>`; tbody.appendChild(tr); }); }
+
+function renderLegend(){ const el = document.getElementById('legend'); el.innerHTML=''; Object.keys(colors).forEach(k=>{ const div = document.createElement('div'); div.className='legend-item'; div.innerHTML = `<div class='swatch' style='background:${colors[k]}'></div><div class='small'>${k}</div>`; el.appendChild(div); }); }
+
+function buildGanttDom(gantt){ const container = document.getElementById('gantt'); const timeRow = document.getElementById('timeRow'); container.innerHTML=''; timeRow.innerHTML='';
+  gantt.forEach((pid,i)=>{
+    const d = document.createElement('div'); d.className='unit' + (pid==='idle'?' idle':''); d.style.background = colors[pid] || '#666'; d.dataset.index = i; d.dataset.pid = pid; d.innerText = pid==='idle' ? '' : pid; container.appendChild(d);
+    const t = document.createElement('div'); t.style.width='36px'; t.style.textAlign='center'; t.style.color='#9fb1c6'; t.innerText = i; timeRow.appendChild(t);
+  });
+}
+
+function buildStepLog(steps){ const log = document.getElementById('stepLog'); log.innerHTML=''; steps.forEach((s,idx)=>{
+  const entry = document.createElement('div'); entry.className='log-entry'; entry.id = 'log-'+idx;
+  entry.innerHTML = `<div style='font-weight:700'>Time ${s.time} → ${s.pid}</div><div class='small' style='margin-top:6px'>Remaining snapshot: ${s.snapshot.map(x=>`${x.pid}:${x.remaining}`).join(', ')}</div>`;
+  log.appendChild(entry);
+ }); }
+
+function showAverages(proc){ const n=proc.length; const aw = proc.reduce((a,b)=>a+b.waiting,0)/n; const at = proc.reduce((a,b)=>a+b.turnaround,0)/n; const ac = proc.reduce((a,b)=>a+b.completion,0)/n; document.getElementById('averages').innerText = `Averages — Waiting: ${aw.toFixed(2)} | Turnaround: ${at.toFixed(2)} | Completion: ${ac.toFixed(2)}`; }
+
+// Playback & Step-by-step controls
+function highlightIndex(idx){ const units = document.querySelectorAll('.unit'); units.forEach(u=> u.classList.remove('playing')); const cur = document.querySelector(`.unit[data-index='${idx}']`); if(cur) cur.classList.add('playing');
+  // update current info and scroll into view
+  const pid = cur ? cur.dataset.pid : '-';
+  document.getElementById('currentInfo').innerText = `Current Time: ${idx} — PID: ${pid}`;
+  // highlight log entry
+  document.querySelectorAll('.log-entry').forEach(e=> e.style.background=''); const logEntry = document.getElementById('log-'+idx); if(logEntry) { logEntry.style.background='#0e2a36'; logEntry.scrollIntoView({behavior:'smooth', block:'center'}); }
+}
+
+function togglePlay(){ const btn = document.getElementById('playBtn'); if(playInterval){ pausePlay(); btn.innerText='Play ▶'; } else { startPlay(); btn.innerText='Pause ⏸'; } }
+
+function startPlay(){ if(!computed) return alert('Compute first'); const speed = parseInt(document.getElementById('speed').value); playInterval = setInterval(()=>{ if(currentIndex >= computed.gantt.length-1){ pausePlay(); return; } currentIndex++; highlightIndex(currentIndex); }, speed); }
+function pausePlay(){ clearInterval(playInterval); playInterval = null; document.getElementById('playBtn').innerText='Play ▶'; }
+function stepForward(){ if(!computed) return; if(currentIndex < computed.gantt.length-1) currentIndex++; highlightIndex(currentIndex); }
+function stepBack(){ if(!computed) return; if(currentIndex > 0) currentIndex--; highlightIndex(currentIndex); }
+function updatePlaybackUI(){ highlightIndex(currentIndex); }
+
+function resetAll(){ processList=[]; computed=null; colors={}; document.getElementById('processTable').innerHTML=''; document.getElementById('resultsTable').innerHTML=''; document.getElementById('gantt').innerHTML=''; document.getElementById('timeRow').innerHTML=''; document.getElementById('legend').innerHTML=''; document.getElementById('averages').innerText='Averages: -'; document.getElementById('stepLog').innerHTML=''; document.getElementById('currentInfo').innerText='Current Time: -'; pausePlay(); currentIndex=0; }
+
+function autoFillSample(){ // fills the sample from earlier conversation
+  processList = [ {pid:'P1',arrival:0,burst:7},{pid:'P2',arrival:2,burst:4},{pid:'P3',arrival:4,burst:1},{pid:'P4',arrival:5,burst:4} ]; renderProcessTable(); }
+
+function exportLog(){ if(!computed) return alert('No log to export'); const lines = computed.steps.map(s=> `Time ${s.time}, PID=${s.pid}, Remaining=${s.snapshot.map(x=>x.pid+':'+x.remaining).join('|')}`); const blob = new Blob([lines.join('\n')], {type:'text/plain'}); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'srtf_steps_log.txt'; a.click(); URL.revokeObjectURL(url); }
+
+</script>
+</body>
+</html>
